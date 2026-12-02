@@ -538,7 +538,7 @@ function exportData(){
 function importData(file){
   const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!d.settings||!d.progress)throw 0;snap();state=normalize(d);persist();render();toast('Data dipulihkan dari cadangan',true)}catch(e){toast('File cadangan tidak dikenali')}};r.readAsText(file);
 }
-const APPV='26';
+const APPV='27';
 function vSync(){
   const on=gh.token&&gh.id;
   return '<div class="card"><h2>🔄 Sinkron antar perangkat & cadangan</h2>'+
@@ -1253,7 +1253,7 @@ function loadText(){
 function vBaca(){
   loadText();
   const no=readNo||current()||114,s=BY[no],st=state.settings;
-  let h='<div class="card"><div class="daybar"><div><div class="muted small">Baca & dengarkan</div><h2>QS. '+s.name+' <span class="ar" style="font-size:24px;color:var(--navy)">'+s.ar+'</span></h2><div class="small muted">Surah ke-'+no+' · '+s.n+' ayat'+(hl&&hl.no===no?' · ditandai: ayat '+hl.from+'–'+hl.to:'')+'</div></div>'+
+  let h='<div class="card" id="rgCard">'+rgInner()+'</div><div class="card"><div class="daybar"><div><div class="muted small">Baca & dengarkan</div><h2>QS. '+s.name+' <span class="ar" style="font-size:24px;color:var(--navy)">'+s.ar+'</span></h2><div class="small muted">Surah ke-'+no+' · '+s.n+' ayat'+(hl&&hl.no===no?' · ditandai: ayat '+hl.from+'–'+hl.to:'')+'</div></div>'+
     '<select id="readSel" style="width:auto">'+orderList().map(n=>'<option value="'+n+'"'+(n===no?' selected':'')+'>'+n+'. '+BY[n].name+'</option>').join('')+'</select></div>'+
     '<div class="readbar"><button class="btn btn-primary" data-act="play" data-no="'+no+'">🎧 Putar murattal</button>'+
     '<span class="toggle'+(st.showTr!==false?' on':'')+'" data-act="tgTr">Terjemahan</span>'+
@@ -1274,8 +1274,8 @@ const au=new Audio();au.preload='none';let pNo=null,repLeft=0;
 const pl=id=>document.getElementById(id);
 const mmss=t=>isFinite(t)?Math.floor(t/60)+':'+pad(Math.floor(t%60)):'0:00';
 function playSurah(no){
-  const rep=+pl('plRep').value;
-  if(pNo!==no){au.src='murattal-'+no+'.mp3';pNo=no}
+  const rep=+pl('plRep').value;const wasRg=!!rg;if(rg){rg=null;rgPaint()}
+  if(pNo!==no||wasRg||!/murattal-/.test(au.src)){au.src='murattal-'+no+'.mp3';pNo=no}
   repLeft=rep<=0?Infinity:rep-1;au.playbackRate=+pl('plSpd').value;
   pl('player').classList.add('show');document.body.classList.add('has-player');
   pl('plTitle').textContent='QS. '+BY[no].name+' — Mishary Al-Afasy';
@@ -1283,7 +1283,7 @@ function playSurah(no){
   auTry(0);
 }
 function auTry(n){const pr=au.play();if(!pr)return;pr.catch(e=>{if(e&&e.name==='AbortError')return;if(e&&e.name==='NotAllowedError'){toast('Ketuk ▶ sekali lagi untuk memutar');return}
-  if(n<2){const t=au.currentTime||0;au.src='murattal-'+pNo+'.mp3?r='+Date.now();au.load();try{au.currentTime=t}catch(x){}setTimeout(()=>auTry(n+1),1200)}else toast('Murattal belum bisa diputar — cek sinyal, atau simpan suara offline di Jadwal & Atur.')})}
+  if(n<2){const t=au.currentTime||0;au.src=au.src.split('?')[0]+'?r='+Date.now();au.load();try{au.currentTime=t}catch(x){}setTimeout(()=>auTry(n+1),1200)}else toast('Murattal belum bisa diputar — cek sinyal, atau simpan suara offline di Jadwal & Atur.')})}
 let auErrN=0;au.addEventListener('playing',()=>{auErrN=0});au.addEventListener('error',()=>{if(pNo&&au.src&&auErrN<2){auErrN++;setTimeout(()=>auTry(2),1500)}});
 au.addEventListener('play',()=>pl('plPlay').textContent='⏸');
 au.addEventListener('pause',()=>pl('plPlay').textContent='▶');
@@ -1298,7 +1298,7 @@ function mtAdd(sec,doneNo){const d=todayStr(),was=mtOk(d),D=state.ib.days[d]||{}
   if(doneNo||Date.now()-mtSave>15000){mtSave=Date.now();persist()}}
 au.addEventListener('timeupdate',()=>{if(au.paused){mtLast=null;return}const t=au.currentTime;if(mtLast!=null){const dt=t-mtLast;if(dt>0&&dt<3)mtAdd(dt)}mtLast=t});
 au.addEventListener('pause',()=>{mtLast=null;persist()});au.addEventListener('seeking',()=>{mtLast=null});
-au.addEventListener('ended',()=>{mtLast=null;if(pNo)mtAdd(0,pNo);if(+pl('plRep').value===-1){lpSave(nextNo(pNo,1),0);playSurah(nextNo(pNo,1));return}if(repLeft>0){repLeft--;au.currentTime=0;au.play().catch(()=>{})}});
+au.addEventListener('ended',()=>{mtLast=null;if(rg){rgNext();return}if(pNo)mtAdd(0,pNo);if(+pl('plRep').value===-1){lpSave(nextNo(pNo,1),0);playSurah(nextNo(pNo,1));return}if(repLeft>0){repLeft--;au.currentTime=0;au.play().catch(()=>{})}});
 au.addEventListener('error',()=>{if(pNo)toast('File murattal belum bisa dimuat')});
 pl('plPlay').addEventListener('click',()=>{if(!pNo){playSurah(readNo||current()||114);return}au.paused?au.play().catch(()=>{}):au.pause()});
 pl('plSeek').addEventListener('input',e=>{if(au.duration)au.currentTime=e.target.value/1000*au.duration});
@@ -1310,20 +1310,22 @@ function lsGet(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch
 function lsSet(k,v){try{localStorage.setItem(k,String(v))}catch(e){}}
 function nextNo(no,dir){const L=[];for(let n=78;n<=114;n++)L.push(n);const i=L.indexOf(no);return L[((i<0?0:i)+dir+L.length)%L.length]}
 let lpT=0;function lpSave(no,t){lsSet('jh-last',JSON.stringify({no,t:Math.floor(t||0)}))}
-au.addEventListener('timeupdate',()=>{if(pNo&&Date.now()-lpT>3000){lpT=Date.now();lpSave(pNo,au.currentTime)}});
-au.addEventListener('pause',()=>{if(pNo)lpSave(pNo,au.currentTime)});
-(function(){const r=lsGet('jh-plrep',null),sp=lsGet('jh-plspd',null);if(r!=null&&pl('plRep').querySelector('option[value="'+r+'"]'))pl('plRep').value=r;if(sp!=null&&pl('plSpd').querySelector('option[value="'+sp+'"]'))pl('plSpd').value=sp})();
-function lpResume(why){let L=null;try{L=JSON.parse(lsGet('jh-last','null'))}catch(e){}const no=L&&BY[L.no]?L.no:(current()||114),t=L&&L.no===no?L.t:0;
+au.addEventListener('timeupdate',()=>{if(pNo&&Date.now()-lpT>3000){lpT=Date.now();lpStore()}});
+au.addEventListener('pause',()=>{if(pNo)lpStore()});
+function lpStore(){if(rg)lsSet('jh-last',JSON.stringify({rg:rg.r,i:rg.i}));else lpSave(pNo,au.currentTime)}
+(function(){const r=lsGet('jh-plrep',null),sp=lsGet('jh-plspd',null);if(r!=null&&pl('plRep').querySelector('option[value="'+r+'"]'))pl('plRep').value=r;else pl('plRep').value='0';if(sp!=null&&pl('plSpd').querySelector('option[value="'+sp+'"]'))pl('plSpd').value=sp})();
+function lpResume(why){let L=null;try{L=JSON.parse(lsGet('jh-last','null'))}catch(e){}
+  if(L&&L.rg&&BY[L.rg.s1]&&BY[L.rg.s2]){if(!au.paused&&pNo)return;rgStart(Object.assign({},L.rg,{rep:0}),L.i||0);return}const no=L&&BY[L.no]?L.no:(current()||114),t=L&&L.no===no?L.t:0;
   if(!au.paused&&pNo)return;
   if(pNo!==no){au.src='murattal-'+no+'.mp3';pNo=no;au.addEventListener('loadedmetadata',function f(){au.removeEventListener('loadedmetadata',f);try{if(t&&t<au.duration-2)au.currentTime=t}catch(e){}})}
-  const rep=+pl('plRep').value;repLeft=rep<=0?Infinity:rep-1;au.playbackRate=+pl('plSpd').value;
+  repLeft=Infinity;au.playbackRate=+pl('plSpd').value;
   pl('player').classList.add('show');document.body.classList.add('has-player');pl('plTitle').textContent='QS. '+BY[no].name+' — Mishary Al-Afasy';mediaMeta('QS. '+BY[no].name,'Mishary Al-Afasy · Jejak Hijrah');
   const pr=au.play();if(pr)pr.catch(e=>{if(e&&e.name==='NotAllowedError')toast('Ketuk ▶ di pemutar untuk melanjutkan murattal')})}
 try{if('mediaSession' in navigator){const ms=navigator.mediaSession;
   ms.setActionHandler('play',()=>{if(dzPlay&&!dzPlay.on){dzPlay.on=true;dzStep();dzBar();return}if(pNo)au.play().catch(()=>{});else lpResume('btn')});
   ms.setActionHandler('pause',()=>{if(dzPlay&&dzPlay.on){dzPlay.on=false;dzPlay.tok++;try{dzAu.pause()}catch(x){}dzBar();return}au.pause()});
-  ms.setActionHandler('nexttrack',()=>{if(dzPlay){document.querySelector('[data-act="dzpnext"]')?.click();return}playSurah(nextNo(pNo||current()||114,1))});
-  ms.setActionHandler('previoustrack',()=>{if(dzPlay){document.querySelector('[data-act="dzpprev"]')?.click();return}if(au.currentTime>5){au.currentTime=0}else playSurah(nextNo(pNo||current()||114,-1))});
+  ms.setActionHandler('nexttrack',()=>{if(dzPlay){document.querySelector('[data-act="dzpnext"]')?.click();return}if(rg){rgNext(true);return}playSurah(nextNo(pNo||current()||114,1))});
+  ms.setActionHandler('previoustrack',()=>{if(dzPlay){document.querySelector('[data-act="dzpprev"]')?.click();return}if(rg){rg.i=(rg.i-1+rg.list.length)%rg.list.length;rgPlayCur();return}if(au.currentTime>5){au.currentTime=0}else playSurah(nextNo(pNo||current()||114,-1))});
   try{ms.setActionHandler('stop',()=>{au.pause()})}catch(e){}
   try{ms.setActionHandler('seekto',d=>{if(d&&d.seekTime!=null)au.currentTime=d.seekTime})}catch(e){}
 }}catch(e){}
@@ -1408,9 +1410,9 @@ let dzPlay=null,dzWake=null;const dzAu=new Audio();dzAu.preload='auto';
 function mediaMeta(title,artist){try{if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title,artist,artwork:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})}}catch(e){}}
 /* simpan suara untuk offline */
 const AUD_CACHE='jh-audio-v1';let audBusy=false,audStat=null;
-function audList(){const L=new Set();for(let n=78;n<=114;n++)L.add('murattal-'+n+'.mp3');if(DZ)Object.values(DZ).forEach(a=>a.forEach(x=>(x.au||[]).forEach(u=>{if(!/^https?:/.test(u))L.add(u)})));return[...L]}
+function audList(){const L=new Set();for(let n=78;n<=114;n++){L.add('murattal-'+n+'.mp3');for(let k=1;k<=BY[n].n;k++)L.add(rgUrl(n,k))}L.add('ayat/001001.mp3');if(DZ)Object.values(DZ).forEach(a=>a.forEach(x=>(x.au||[]).forEach(u=>{if(!/^https?:/.test(u))L.add(u)})));return[...L]}
 async function audCount(){try{const c=await caches.open(AUD_CACHE),ks=await c.keys(),L=audList(),have=new Set(ks.map(r=>new URL(r.url).pathname.split('/').pop()));audStat={have:L.filter(u=>have.has(u.split('/').pop())).length,all:L.length};}catch(e){audStat=null}const el=document.getElementById('audInfo');if(el)el.outerHTML=audInfo()}
-let audCnt=false;function audInfo(){if(!audStat&&!audCnt){audCnt=true;setTimeout(audCount,50)}return '<div id="audInfo" style="margin-top:12px"><h3>Suara offline</h3><div class="small muted">Murattal dan rekaman dzikir disimpan di HP supaya tetap bisa diputar walau sinyal lemah (sekitar 35 MB).</div><div class="row" style="margin-top:6px;align-items:center"><button class="btn btn-soft" data-act="audiodl"'+(audBusy?' disabled':'')+'>'+(audBusy?'⏳ Menyimpan… '+audBusy:'⬇ Simpan semua suara')+'</button><span class="small">'+(audStat?audStat.have+'/'+audStat.all+' tersimpan':'')+'</span></div><div class="row" style="margin-top:6px;align-items:center"><button class="btn btn-ghost" data-act="audtest">🔊 Tes suara</button><span class="small" id="audTestRes"></span></div>'+'<h3 style="margin-top:14px">🚗 Putar otomatis</h3><div class="row" style="align-items:center"><span class="toggle'+(lsGet('jh-auto','')==='1'?' on':'')+'" data-act="autoplay">'+(lsGet('jh-auto','')==='1'?'✓ Aktif':'Nonaktif')+'</span></div><div class="small muted" style="margin-top:4px">Kalau aktif, setiap aplikasi dibuka murattal langsung melanjutkan surah terakhir dari posisi terakhir. Atur pengulangan di pemutar (pilih <b>semua surah, terus</b> agar tidak berhenti). Cocok dipasangkan dengan rutinitas HP saat tersambung Bluetooth mobil.</div></div>'}
+let audCnt=false;function audInfo(){if(!audStat&&!audCnt){audCnt=true;setTimeout(audCount,50)}return '<div id="audInfo" style="margin-top:12px"><h3>Suara offline</h3><div class="small muted">Murattal dan rekaman dzikir disimpan di HP supaya tetap bisa diputar walau sinyal lemah (sekitar 56 MB).</div><div class="row" style="margin-top:6px;align-items:center"><button class="btn btn-soft" data-act="audiodl"'+(audBusy?' disabled':'')+'>'+(audBusy?'⏳ Menyimpan… '+audBusy:'⬇ Simpan semua suara')+'</button><span class="small">'+(audStat?audStat.have+'/'+audStat.all+' tersimpan':'')+'</span></div><div class="row" style="margin-top:6px;align-items:center"><button class="btn btn-ghost" data-act="audtest">🔊 Tes suara</button><span class="small" id="audTestRes"></span></div>'+'<h3 style="margin-top:14px">🚗 Putar otomatis</h3><div class="row" style="align-items:center"><span class="toggle'+(lsGet('jh-auto','')==='1'?' on':'')+'" data-act="autoplay">'+(lsGet('jh-auto','')==='1'?'✓ Aktif':'Nonaktif')+'</span></div><div class="small muted" style="margin-top:4px">Kalau aktif, setiap aplikasi dibuka murattal langsung melanjutkan surah terakhir dari posisi terakhir. Atur pengulangan di pemutar (pilih <b>semua surah, terus</b> agar tidak berhenti). Cocok dipasangkan dengan rutinitas HP saat tersambung Bluetooth mobil.</div></div>'}
 async function audDownload(){if(audBusy){toast('Sedang menyimpan suara… '+audBusy);return}if(!('caches' in window)){toast('Browser ini belum mendukung penyimpanan offline');return}
   audBusy='0/…';audBanner();
   try{if(!DZ){try{DZ=await (await fetch('dzikir.json',{cache:'no-cache'})).json()}catch(e){}}
@@ -1488,6 +1490,37 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 
 
+
+/* ===== Putar rentang ayat (lintas surah) ===== */
+let rg=null,rgSel=null;try{rgSel=JSON.parse(lsGet('jh-rgsel','null'))}catch(e){}
+function rgDef(){const c=readNo||current()||114,r=Object.assign({s1:c,a1:1,s2:c,a2:BY[c].n,rep:0},rgSel||{});
+  if(!BY[r.s1])r.s1=c;if(r.s2<r.s1)r.s2=r.s1;r.a1=Math.min(Math.max(1,r.a1),BY[r.s1].n);r.a2=Math.min(Math.max(1,r.a2),BY[r.s2].n);if(r.s1===r.s2&&r.a2<r.a1)r.a2=r.a1;return r}
+function rgBuild(r){const L=[];for(let s=r.s1;s<=r.s2;s++){const a0=s===r.s1?r.a1:1,a9=s===r.s2?r.a2:BY[s].n;if(a0===1)L.push([s,0]);for(let a=a0;a<=a9;a++)L.push([s,a])}return L}
+function rgUrl(s,a){return a===0?'ayat/001001.mp3':'ayat/'+String(s).padStart(3,'0')+String(a).padStart(3,'0')+'.mp3'}
+function rgInner(){const r=rgDef(),S=[];for(let n=78;n<=114;n++)S.push(n);
+  const sopt=(from,v)=>S.filter(n=>n>=from).map(n=>'<option value="'+n+'"'+(n===v?' selected':'')+'>'+n+'. '+BY[n].name+'</option>').join('');
+  const aopt=(a,b,v)=>{let o='';for(let k=a;k<=b;k++)o+='<option value="'+k+'"'+(k===v?' selected':'')+'>'+k+'</option>';return o};
+  const reps=[[0,'Terus-menerus'],[1,'1×'],[3,'3×'],[5,'5×'],[10,'10×']];
+  let h='<h2>🔁 Putar rentang ayat</h2><p class="small muted" style="margin-top:0">Pilih mulai dari surah & ayat berapa sampai surah & ayat berapa. Bisa lintas surah.</p>'+
+   '<div class="small" style="font-weight:700;margin:6px 0 4px">Mulai dari</div><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="field" style="flex:2;margin:0"><select id="rgS1">'+sopt(78,r.s1)+'</select></div><div class="field" style="flex:1;margin:0"><select id="rgA1">'+aopt(1,BY[r.s1].n,r.a1)+'</select></div></div>'+
+   '<div class="small" style="font-weight:700;margin:10px 0 4px">Sampai</div><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="field" style="flex:2;margin:0"><select id="rgS2">'+sopt(r.s1,r.s2)+'</select></div><div class="field" style="flex:1;margin:0"><select id="rgA2">'+aopt(r.s1===r.s2?r.a1:1,BY[r.s2].n,r.a2)+'</select></div></div>'+
+   '<div class="row" style="gap:8px;align-items:center;margin-top:10px;flex-wrap:nowrap"><span class="small" style="font-weight:700">Ulang</span><div class="field" style="flex:1;margin:0"><select id="rgRep">'+reps.map(x=>'<option value="'+x[0]+'"'+(x[0]===(+r.rep||0)?' selected':'')+'>'+x[1]+'</option>').join('')+'</select></div></div>'+
+   '<div class="row" style="margin-top:12px;gap:8px">'+(rg?'<button class="btn btn-soft" data-act="rgstop">⏹ Hentikan</button>':'')+'<button class="btn btn-primary" data-act="rgplay">▶ Putar rentang</button></div>';
+  if(rg){const it=rg.list[rg.i];h+='<div class="info-box" style="margin-top:10px">🔊 Sedang diputar: <b>QS. '+BY[it[0]].name+(it[1]?' ayat '+it[1]:' (basmalah)')+'</b> · '+(rg.i+1)+'/'+rg.list.length+(rg.left===Infinity?' · ulang terus':rg.left>0?' · sisa ulang '+rg.left+'×':'')+'</div>'}
+  return h}
+function rgPaint(){const el=document.getElementById('rgCard');if(el)el.innerHTML=rgInner()}
+function rgStart(r,i){rg={r,list:rgBuild(r),i:Math.min(i||0,rgBuild(r).length-1),left:(+r.rep||0)<=0?Infinity:r.rep-1};try{dzPlay&&dzPlayEnd(false)}catch(e){}rgPlayCur()}
+function rgPlayCur(){if(!rg)return;const it=rg.list[rg.i],s=it[0],a=it[1];pNo=s;
+  au.src=rgUrl(s,a);au.playbackRate=+pl('plSpd').value;
+  pl('player').classList.add('show');document.body.classList.add('has-player');
+  const ttl='QS. '+BY[s].name+(a?' : '+a:' · basmalah');pl('plTitle').textContent=ttl+' — Rentang '+(rg.i+1)+'/'+rg.list.length;
+  mediaMeta(ttl,'Mishary Al-Afasy · rentang ayat');lsSet('jh-last',JSON.stringify({rg:rg.r,i:rg.i}));
+  const pr=au.play();if(pr)pr.catch(e=>{if(e&&e.name==='NotAllowedError')toast('Ketuk ▶ di pemutar untuk melanjutkan');else if(e&&e.name!=='AbortError')setTimeout(()=>{if(rg)au.play().catch(()=>{})},1200)});
+  rgPaint()}
+function rgNext(manual){if(!rg)return;rg.i++;if(rg.i>=rg.list.length){if(manual||rg.left>0){if(!manual&&rg.left!==Infinity)rg.left--;rg.i=0}else{rg=null;rgPaint();toast('Rentang selesai diputar ✓');return}}rgPlayCur()}
+document.addEventListener('change',e=>{const t=e.target;if(!/^rg(S1|A1|S2|A2|Rep)$/.test(t.id))return;const r=rgDef(),v=+t.value;
+  if(t.id==='rgS1'){r.s1=v;r.a1=1;if(r.s2<v){r.s2=v}if(r.s2===v)r.a2=BY[v].n}else if(t.id==='rgA1'){r.a1=v}else if(t.id==='rgS2'){r.s2=v;r.a2=BY[v].n}else if(t.id==='rgA2'){r.a2=v}else r.rep=v;
+  rgSel=r;rgSel=rgDef();lsSet('jh-rgsel',JSON.stringify(rgSel));rgPaint()});
 /* ===== Catat hafalan baru manual ===== */
 let zmNo=null,zmFrom=null,zmTo=null,zmOpen=false;
 function zmCur(){const no=zmNo||current()||114,n=BY[no].n,dn=P(no).done||0;const f=Math.min(zmFrom||Math.min(dn+1,n),n),t=Math.max(f,Math.min(zmTo||n,n));return{no,n,dn,f,t}}
@@ -1641,6 +1674,8 @@ document.addEventListener('click',e=>{
   if(a==='autoplay'){const on=lsGet('jh-auto','')!=='1';lsSet('jh-auto',on?'1':'');const el=document.getElementById('audInfo');if(el)el.outerHTML=audInfo();toast(on?'Putar otomatis aktif 🚗':'Putar otomatis dimatikan');return}
   if(a==='audiodl'){e.preventDefault&&e.preventDefault();audDownload();return}
   if(a==='zmanual'){zmSave();return}
+  if(a==='rgplay'){rgStart(rgDef(),0);return}
+  if(a==='rgstop'){rg=null;au.pause();rgPaint();return}
   if(a==='rkstart'){rkStart();return}
   if(a==='rkshow'){rkShow=!rkShow;rkPaint();return}
   if(a==='rkhidec'){rkHide=!rkHide;rkPaint();return}
